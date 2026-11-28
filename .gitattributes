@@ -1,0 +1,7 @@
+# Força LF no repositório e na cópia de trabalho, inclusive no Windows.
+# Scripts bash (hooks, kit-gates) quebram com CRLF no Linux/macOS/WSL.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
