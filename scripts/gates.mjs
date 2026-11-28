@@ -1,0 +1,190 @@
+// npm run gates — roda TODAS as verificações (sem parar na primeira falha) e termina
+// com uma linha por violação: "<ID> <arquivo> [dependência]". Sai com 1 se houver alguma.
+//   --only G1,G2   roda só as regras citadas (usado pelo hook de pre-commit)
+//   --verbose      mostra a saída crua das ferramentas antes da lista
+// Ferramentas e motivos: documentacao/ADR-004 e docs/gates.md.
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { ROOT, STATE_DIR, ensureDir } from './lib/common.mjs'
+import { checkSourceRules } from './gates/source-rules.mjs'
+
+const args = process.argv.slice(2)
+const verbose = args.includes('--verbose')
+const onlyArg = args.find((a) => a.startsWith('--only'))
+const onlyValue = onlyArg?.includes('=') ? onlyArg.split('=')[1] : onlyArg ? args[args.indexOf(onlyArg) + 1] : undefined
+const only = onlyValue ? new Set(onlyValue.split(',').map((s) => s.trim().toUpperCase())) : null
+
+const API = path.join(ROOT, 'api')
+const WEB = path.join(ROOT, 'web')
+const bin = {
+  tscApi: path.join(API, 'node_modules', 'typescript', 'bin', 'tsc'),
+  tscWeb: path.join(WEB, 'node_modules', 'typescript', 'bin', 'tsc'),
+  eslintApi: path.join(API, 'node_modules', 'eslint', 'bin', 'eslint.js'),
+  eslintWeb: path.join(WEB, 'node_modules', 'eslint', 'bin', 'eslint.js'),
+  vitest: path.join(API, 'node_modules', 'vitest', 'vitest.mjs'),
+  depcruise: path.join(API, 'node_modules', 'dependency-cruiser', 'bin', 'dependency-cruiser.mjs'),
+  knip: path.join(API, 'node_modules', 'knip', 'bin', 'knip.js'),
+}
+
+class ToolError extends Error {}
+
+const rel = (p, base = ROOT) => {
+  const abs = path.isAbsolute(p) ? p : path.join(base, p)
+  return path.relative(ROOT, abs).split(path.sep).join('/')
+}
+
+function exec(file, argv, cwd) {
+  return new Promise((resolve) => {
+    if (!fs.existsSync(file)) {
+      resolve({ code: -1, stdout: '', stderr: `não encontrado: ${rel(file)} (rode npm run up para instalar as dependências)` })
+      return
+    }
+    const child = spawn(process.execPath, [file, ...argv], { cwd, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (d) => (stdout += d))
+    child.stderr.on('data', (d) => (stderr += d))
+    child.on('close', (code) => resolve({ code, stdout, stderr }))
+    child.on('error', (err) => resolve({ code: -1, stdout, stderr: String(err) }))
+  })
+}
+
+function parseJson(text, tool) {
+  const start = text.search(/[[{]/)
+  try {
+    return JSON.parse(start > 0 ? text.slice(start) : text)
+  } catch {
+    throw new ToolError(`${tool}: saída JSON ilegível`)
+  }
+}
+
+// G1 — tsc
+const tsc = (name, tscBin, cwd) => async () => {
+  const r = await exec(tscBin, ['--noEmit', '-p', 'tsconfig.json', '--pretty', 'false'], cwd)
+  const out = []
+  for (const line of (r.stdout + r.stderr).split(/\r?\n/)) {
+    const m = line.match(/^(.+?)\(\d+,\d+\): error TS\d+/)
+    if (m) out.push({ rule: 'G1', file: rel(m[1], cwd) })
+    else if (/error TS\d+/.test(line)) out.push({ rule: 'G1', file: rel(cwd), extra: line.trim() })
+  }
+  if (r.code !== 0 && out.length === 0) throw new ToolError(`tsc ${name} saiu com ${r.code}: ${r.stderr || r.stdout}`)
+  return { violations: out, raw: r.stdout + r.stderr }
+}
+
+// G2 — eslint
+const eslint = (name, eslintBin, cwd) => async () => {
+  const r = await exec(eslintBin, ['.', '--format', 'json', '--max-warnings', '0', '--no-inline-config'], cwd)
+  if (r.code !== 0 && r.code !== 1) throw new ToolError(`eslint ${name} saiu com ${r.code}: ${r.stderr || r.stdout}`)
+  const report = parseJson(r.stdout, `eslint ${name}`)
+  const out = report.filter((f) => f.messages.length > 0).map((f) => ({ rule: 'G2', file: rel(f.filePath) }))
+  return { violations: out, raw: report.flatMap((f) => f.messages.map((m) => `${rel(f.filePath)}:${m.line} ${m.ruleId ?? ''} ${m.message}`)).join('\n') }
+}
+
+// G3 — testes unitários da API
+async function vitest() {
+  ensureDir(STATE_DIR)
+  const outFile = path.join(STATE_DIR, 'vitest-gates.json')
+  fs.rmSync(outFile, { force: true })
+  const r = await exec(bin.vitest, ['run', '--reporter=json', `--outputFile=${outFile}`], API)
+  if (!fs.existsSync(outFile)) throw new ToolError(`vitest saiu com ${r.code} sem relatório: ${r.stderr || r.stdout}`)
+  const report = JSON.parse(fs.readFileSync(outFile, 'utf8'))
+  const out = report.testResults.filter((t) => t.status !== 'passed').map((t) => ({ rule: 'G3', file: rel(t.name) }))
+  if (r.code !== 0 && out.length === 0) out.push({ rule: 'G3', file: 'api/src', extra: '(erro fora dos testes; rode com --verbose)' })
+  return { violations: out, raw: r.stdout + r.stderr }
+}
+
+// G4, G6, G7, G8, G9, G12 — dependency-cruiser
+async function depcruise() {
+  const r = await exec(bin.depcruise, ['api/src', 'web/src', '--config', '.dependency-cruiser.cjs', '--output-type', 'json', '--no-progress'], ROOT)
+  const report = parseJson(r.stdout, 'dependency-cruiser')
+  if (!report.summary) throw new ToolError(`dependency-cruiser saiu com ${r.code}: ${r.stderr}`)
+  const out = []
+  for (const v of report.summary.violations) {
+    out.push({ rule: v.rule.name, file: v.from })
+    if (v.rule.name === 'G9' && Array.isArray(v.cycle)) {
+      for (const c of v.cycle) {
+        const name = typeof c === 'string' ? c : c.name
+        if (/^(api|web)\/src\//.test(name)) out.push({ rule: 'G9', file: name })
+      }
+    }
+  }
+  return { violations: out, raw: report.summary.violations.map((v) => `${v.rule.name} ${v.from} -> ${v.to}`).join('\n') }
+}
+
+// G10 — knip
+const knip = (name, dir) => async () => {
+  const r = await exec(bin.knip, ['--directory', dir, '--reporter', 'json', '--no-progress', '--no-exit-code'], ROOT)
+  if (r.code !== 0) throw new ToolError(`knip ${name} saiu com ${r.code}: ${r.stderr || r.stdout}`)
+  const report = parseJson(r.stdout, `knip ${name}`)
+  const out = []
+  for (const f of report.files ?? []) out.push({ rule: 'G10', file: rel(f, path.join(ROOT, dir)) })
+  for (const issue of report.issues ?? []) {
+    const file = rel(issue.file, path.join(ROOT, dir))
+    for (const key of ['dependencies', 'devDependencies', 'optionalPeerDependencies']) {
+      for (const dep of issue[key] ?? []) out.push({ rule: 'G10', file, extra: dep.name })
+    }
+    for (const key of ['files']) if ((issue[key] ?? []).length) out.push({ rule: 'G10', file })
+    for (const key of ['exports', 'types', 'nsExports', 'nsTypes']) {
+      if ((issue[key] ?? []).length) out.push({ rule: 'G10', file, extra: `(${issue[key].map((e) => e.name).join(', ')})` })
+    }
+  }
+  return { violations: out, raw: r.stdout }
+}
+
+async function sourceRules() {
+  return { violations: checkSourceRules(), raw: '' }
+}
+
+const CHECKS = [
+  { label: 'G1  tsc api', rules: ['G1'], run: tsc('api', bin.tscApi, API) },
+  { label: 'G1  tsc web', rules: ['G1'], run: tsc('web', bin.tscWeb, WEB) },
+  { label: 'G2  eslint api', rules: ['G2'], run: eslint('api', bin.eslintApi, API) },
+  { label: 'G2  eslint web', rules: ['G2'], run: eslint('web', bin.eslintWeb, WEB) },
+  { label: 'G3  vitest api', rules: ['G3'], run: vitest },
+  { label: 'G5  G11 ast', rules: ['G5', 'G11'], run: sourceRules },
+  { label: 'G4  G6 G7 G8 G9 G12 dependency-cruiser', rules: ['G4', 'G6', 'G7', 'G8', 'G9', 'G12'], run: depcruise },
+  { label: 'G10 knip api', rules: ['G10'], run: knip('api', 'api') },
+  { label: 'G10 knip web', rules: ['G10'], run: knip('web', 'web') },
+]
+
+const ruleOrder = (id) => (id === 'GERAL' ? 0 : Number(id.slice(1)))
+
+async function main() {
+  const selected = CHECKS.filter((c) => !only || c.rules.some((r) => only.has(r)))
+  if (selected.length === 0) {
+    console.error(`Nenhuma regra conhecida em --only ${onlyValue}`)
+    process.exit(2)
+  }
+  const started = Date.now()
+  const results = await Promise.all(
+    selected.map(async (c) => {
+      const t0 = Date.now()
+      try {
+        const res = await c.run()
+        const violations = res.violations.filter((v) => !only || only.has(v.rule))
+        return { check: c, violations, raw: res.raw, ms: Date.now() - t0 }
+      } catch (err) {
+        return { check: c, violations: [{ rule: 'GERAL', file: c.label.replace(/^\S+\s+/, ''), extra: `falhou ao executar: ${err.message.split('\n')[0]}` }], raw: err.message, ms: Date.now() - t0 }
+      }
+    }),
+  )
+
+  for (const r of results) {
+    const status = r.violations.length === 0 ? 'ok' : `${r.violations.length} violação(ões)`
+    console.log(`[${r.check.label}] ${status} (${(r.ms / 1000).toFixed(1)}s)`)
+    if (verbose && r.raw) console.log(r.raw.trim().replace(/^/gm, '    '))
+  }
+
+  const lines = new Set()
+  for (const r of results) for (const v of r.violations) lines.add([v.rule, v.file, v.extra].filter(Boolean).join(' '))
+  const sorted = [...lines].sort((a, b) => ruleOrder(a.split(' ')[0]) - ruleOrder(b.split(' ')[0]) || a.localeCompare(b))
+
+  console.log('\n== Violações ==')
+  if (sorted.length === 0) console.log('(nenhuma)')
+  for (const line of sorted) console.log(line)
+  console.log(`== ${sorted.length} violação(ões) em ${((Date.now() - started) / 1000).toFixed(1)}s ==`)
+  process.exit(sorted.length ? 1 : 0)
+}
+
+main()

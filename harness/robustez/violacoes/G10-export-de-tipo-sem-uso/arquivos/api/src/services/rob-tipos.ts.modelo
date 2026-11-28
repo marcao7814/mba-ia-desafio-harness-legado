@@ -1,0 +1,2 @@
+export type Usado = { id: string }
+export type Sobrando = { nome: string }

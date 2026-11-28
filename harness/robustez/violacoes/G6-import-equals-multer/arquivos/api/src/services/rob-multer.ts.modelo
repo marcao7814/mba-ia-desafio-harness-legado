@@ -1,0 +1,3 @@
+import multer = require('multer')
+
+export const upload = multer()

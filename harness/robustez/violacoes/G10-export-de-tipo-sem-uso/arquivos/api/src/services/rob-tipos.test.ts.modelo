@@ -1,0 +1,9 @@
+import { describe, expect, it } from 'vitest'
+import type { Usado } from './rob-tipos'
+
+describe('rob-tipos', () => {
+  it('usa o tipo', () => {
+    const u: Usado = { id: '1' }
+    expect(u.id).toBe('1')
+  })
+})

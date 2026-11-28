@@ -1,0 +1,8 @@
+export function tenta(f: () => void): boolean {
+  try {
+    f()
+    return true
+  } catch (erro) {
+    return false
+  }
+}

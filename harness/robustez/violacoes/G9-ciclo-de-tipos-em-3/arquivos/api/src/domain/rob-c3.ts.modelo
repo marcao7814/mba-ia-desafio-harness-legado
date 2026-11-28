@@ -1,0 +1,3 @@
+import type { C1 } from './rob-c1'
+
+export type C3 = { proximo?: C1 }
