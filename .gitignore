@@ -4,3 +4,6 @@ dist
 
 # planejamento local (nao versionado)
 documentacao/
+
+# estado local de cada cópia (portas, PIDs, logs, anexos)
+.balcao/

@@ -1,0 +1,11 @@
+{
+  "name": "balcao",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "up": "node scripts/up.mjs",
+    "down": "node scripts/down.mjs"
+  }
+}
