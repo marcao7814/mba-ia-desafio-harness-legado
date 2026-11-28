@@ -112,9 +112,15 @@ async function depcruise() {
   return { violations: out, raw: report.summary.violations.map((v) => `${v.rule.name} ${v.from} -> ${v.to}`).join('\n') }
 }
 
-// G10 — knip
-const knip = (name, dir) => async () => {
-  const r = await exec(bin.knip, ['--directory', dir, '--reporter', 'json', '--no-progress', '--no-exit-code'], ROOT)
+// G10 — knip. Roda api e web em sequência e repete uma vez se a ferramenta quebrar:
+// duas instâncias em paralelo com tsc/eslint às vezes derrubam o oxc-parser por memória,
+// e uma quebra silenciosa esconderia a violação (achado no harness/robustez).
+async function knipOnce(name, dir) {
+  let r
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    r = await exec(bin.knip, ['--directory', dir, '--reporter', 'json', '--no-progress', '--no-exit-code'], ROOT)
+    if (r.code === 0) break
+  }
   if (r.code !== 0) throw new ToolError(`knip ${name} saiu com ${r.code}: ${r.stderr || r.stdout}`)
   const report = parseJson(r.stdout, `knip ${name}`)
   const out = []
@@ -132,6 +138,12 @@ const knip = (name, dir) => async () => {
   return { violations: out, raw: r.stdout }
 }
 
+async function knip() {
+  const api = await knipOnce('api', 'api')
+  const web = await knipOnce('web', 'web')
+  return { violations: [...api.violations, ...web.violations], raw: `${api.raw}\n${web.raw}` }
+}
+
 async function sourceRules() {
   return { violations: checkSourceRules(), raw: '' }
 }
@@ -144,8 +156,7 @@ const CHECKS = [
   { label: 'G3  vitest api', rules: ['G3'], run: vitest },
   { label: 'G5  G11 ast', rules: ['G5', 'G11'], run: sourceRules },
   { label: 'G4  G6 G7 G8 G9 G12 dependency-cruiser', rules: ['G4', 'G6', 'G7', 'G8', 'G9', 'G12'], run: depcruise },
-  { label: 'G10 knip api', rules: ['G10'], run: knip('api', 'api') },
-  { label: 'G10 knip web', rules: ['G10'], run: knip('web', 'web') },
+  { label: 'G10 knip api+web', rules: ['G10'], run: knip },
 ]
 
 const ruleOrder = (id) => (id === 'GERAL' ? 0 : Number(id.slice(1)))
