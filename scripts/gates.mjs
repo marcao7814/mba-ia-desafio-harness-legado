@@ -61,7 +61,11 @@ function parseJson(text, tool) {
 
 // G1 — tsc
 const tsc = (name, tscBin, cwd) => async () => {
-  const r = await exec(tscBin, ['--noEmit', '-p', 'tsconfig.json', '--pretty', 'false'], cwd)
+  // --incremental: o tsc reaproveita o grafo de tipos da última execução (correto por
+  // construção) e deixa o hook de pre-commit abaixo de 30 s. O cache fica em .balcao/.
+  ensureDir(STATE_DIR)
+  const buildInfo = path.join(STATE_DIR, `tsc-${name}.tsbuildinfo`)
+  const r = await exec(tscBin, ['--noEmit', '-p', 'tsconfig.json', '--pretty', 'false', '--incremental', '--tsBuildInfoFile', buildInfo], cwd)
   const out = []
   for (const line of (r.stdout + r.stderr).split(/\r?\n/)) {
     const m = line.match(/^(.+?)\(\d+,\d+\): error TS\d+/)
@@ -74,7 +78,15 @@ const tsc = (name, tscBin, cwd) => async () => {
 
 // G2 — eslint
 const eslint = (name, eslintBin, cwd) => async () => {
-  const r = await exec(eslintBin, ['.', '--format', 'json', '--max-warnings', '0', '--no-inline-config'], cwd)
+  // --cache é seguro aqui: nenhuma regra usa informação de tipos de outros arquivos, e o
+  // eslint invalida o cache quando o conteúdo do arquivo ou o config muda.
+  ensureDir(STATE_DIR)
+  const cache = path.join(STATE_DIR, `eslint-${name}.cache`)
+  const r = await exec(
+    eslintBin,
+    ['.', '--format', 'json', '--max-warnings', '0', '--no-inline-config', '--cache', '--cache-strategy', 'content', '--cache-location', cache],
+    cwd,
+  )
   if (r.code !== 0 && r.code !== 1) throw new ToolError(`eslint ${name} saiu com ${r.code}: ${r.stderr || r.stdout}`)
   const report = parseJson(r.stdout, `eslint ${name}`)
   const out = report.filter((f) => f.messages.length > 0).map((f) => ({ rule: 'G2', file: rel(f.filePath) }))
