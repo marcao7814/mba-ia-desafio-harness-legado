@@ -134,3 +134,4 @@ Erros reais de agentes e o que mudou no harness para que não se repitam: [docs/
 - **Unitários** (G3): `cd api && npm test`. Não precisam de banco.
 - **Caixa-preta**: `cd blackbox && npm ci && API_URL=<API do resumo do up> npm test`. Precisa da API e do worker no ar.
 - **Integração** (fora dos critérios): usam o banco `balcao_test` no Postgres da cópia. Veja [docs/ambiente.md](docs/ambiente.md#testes).
+- **Ensaio do Fluxo do avaliador** (passos 1 a 11, num clone novo): [docs/ensaio-avaliador.md](docs/ensaio-avaliador.md).
