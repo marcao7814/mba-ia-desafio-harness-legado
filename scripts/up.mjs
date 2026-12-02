@@ -49,17 +49,19 @@ async function resolveSlot(pids) {
   return existing
 }
 
+// pkg '.' é a raiz: só o TypeScript 7 que o G1 usa (ver scripts/gates.mjs).
 function install(pkg) {
   const dir = path.join(ROOT, pkg)
+  const name = pkg === '.' ? 'raiz' : pkg
   const lock = fs.readFileSync(path.join(dir, 'package-lock.json'))
   const hash = crypto.createHash('sha1').update(lock).digest('hex')
-  const marker = path.join(STATE_DIR, `installed-${pkg}.txt`)
+  const marker = path.join(STATE_DIR, `installed-${name}.txt`)
   const current = fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : ''
   if (fs.existsSync(path.join(dir, 'node_modules')) && current === hash) {
-    console.log(`  ${pkg}/: dependências em dia`)
+    console.log(`  ${name}: dependências em dia`)
     return false
   }
-  console.log(`  ${pkg}/: npm ci`)
+  console.log(`  ${name}: npm ci`)
   npm(['ci', '--no-audit', '--no-fund'], { cwd: dir })
   fs.writeFileSync(marker, hash + '\n')
   return true
@@ -135,6 +137,7 @@ async function main() {
   console.log('  core.hooksPath = .githooks')
 
   step('Dependências')
+  install('.')
   const apiInstalled = install('api')
   install('web')
 

@@ -21,7 +21,7 @@ G10 api/package.json left-pad
 
 | ID | Regra | Ferramenta e config | Como corrigir |
 |---|---|---|---|
-| G1 | Zero erro de tipo em `api/` e `web/` | `tsc --noEmit --incremental` com `api/tsconfig.json` e `web/tsconfig.json` (cache em `.balcao/`) | corrija o tipo; `any` e `@ts-ignore` são proibidos |
+| G1 | Zero erro de tipo em `api/` e `web/` | `tsc --noEmit --incremental` do TypeScript 7 da raiz (compilador nativo), com `api/tsconfig.json` e `web/tsconfig.json` (cache em `.balcao/`). O TypeScript 5 de `api/` e `web/` fica para typescript-eslint, knip e a checagem AST | corrija o tipo; `any` e `@ts-ignore` são proibidos |
 | G2 | Lint sem erro nem warning | ESLint 9 + typescript-eslint `recommended`, `no-unused-vars` e `no-explicit-any` como erro; roda com `--max-warnings 0 --no-inline-config` (comentário `eslint-disable` não tem efeito). Configs: `api/eslint.config.mjs`, `web/eslint.config.mjs` | apague o que sobra; tipe o que é `any` |
 | G3 | Testes unitários da API passam | Vitest em `api/` (`api/src/**/*.test.ts`, sem banco) | conserte o código ou o teste que ficou errado |
 | G4 | `http/` não importa `@prisma/client` nem `repositories/` | dependency-cruiser, `.dependency-cruiser.cjs` | a rota recebe um service por parâmetro; a montagem fica em `main.ts` |

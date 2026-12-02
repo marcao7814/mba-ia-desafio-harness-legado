@@ -19,8 +19,9 @@ const only = onlyValue ? new Set(onlyValue.split(',').map((s) => s.trim().toUppe
 const API = path.join(ROOT, 'api')
 const WEB = path.join(ROOT, 'web')
 const bin = {
-  tscApi: path.join(API, 'node_modules', 'typescript', 'bin', 'tsc'),
-  tscWeb: path.join(WEB, 'node_modules', 'typescript', 'bin', 'tsc'),
+  // G1 usa o TypeScript 7 (compilador nativo, ~10x mais rápido) instalado na raiz. O 5.x de
+  // api/ e web/ continua lá porque typescript-eslint, knip e a checagem AST usam a API JS dele.
+  tsc: path.join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc'),
   eslintApi: path.join(API, 'node_modules', 'eslint', 'bin', 'eslint.js'),
   eslintWeb: path.join(WEB, 'node_modules', 'eslint', 'bin', 'eslint.js'),
   vitest: path.join(API, 'node_modules', 'vitest', 'vitest.mjs'),
@@ -97,7 +98,7 @@ const tsc = (name, tscBin, cwd) => async () => {
   // construção) e deixa o hook de pre-commit abaixo de 30 s. O cache fica em .balcao/.
   if (!touches(name)) return SKIPPED
   ensureDir(STATE_DIR)
-  const buildInfo = path.join(STATE_DIR, `tsc-${name}.tsbuildinfo`)
+  const buildInfo = path.join(STATE_DIR, `tsc7-${name}.tsbuildinfo`)
   const r = await exec(tscBin, ['--noEmit', '-p', 'tsconfig.json', '--pretty', 'false', '--incremental', '--tsBuildInfoFile', buildInfo], cwd)
   const out = []
   for (const line of (r.stdout + r.stderr).split(/\r?\n/)) {
@@ -209,8 +210,8 @@ async function sourceRules() {
 }
 
 const CHECKS = [
-  { label: 'G1  tsc api', rules: ['G1'], run: tsc('api', bin.tscApi, API) },
-  { label: 'G1  tsc web', rules: ['G1'], run: tsc('web', bin.tscWeb, WEB) },
+  { label: 'G1  tsc api', rules: ['G1'], run: tsc('api', bin.tsc, API) },
+  { label: 'G1  tsc web', rules: ['G1'], run: tsc('web', bin.tsc, WEB) },
   { label: 'G2  eslint api', rules: ['G2'], run: eslint('api', bin.eslintApi, API) },
   { label: 'G2  eslint web', rules: ['G2'], run: eslint('web', bin.eslintWeb, WEB) },
   { label: 'G3  vitest api', rules: ['G3'], run: vitest },

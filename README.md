@@ -19,7 +19,7 @@ npm run down    # derruba só o que a subida desta cópia iniciou
 npm run gates   # roda as regras G1–G12 e lista as violações
 ```
 
-Não há outro passo: o `up` instala as dependências (`npm ci`), gera o `api/.env`, sobe um Postgres só desta cópia, migra, roda a seed, inicia os três processos, espera cada um responder e ativa o hook do Git. Pode ser rodado de novo sem derrubar antes, e a seed não duplica. No fim, ele informa:
+Não há outro passo: o `up` instala as dependências (`npm ci` na raiz, em `api/` e em `web/`), gera o `api/.env`, sobe um Postgres só desta cópia, migra, roda a seed, inicia os três processos, espera cada um responder e ativa o hook do Git. Pode ser rodado de novo sem derrubar antes, e a seed não duplica. No fim, ele informa:
 
 ```
 Balcão no ar (copia-a-3f9c1e)
@@ -60,7 +60,7 @@ A IA roda em modo fake por padrão (classifica por palavras-chave, sem chave). P
 
 | ID | Regra | Ferramenta |
 |---|---|---|
-| G1 | Zero erro de tipo em `api/` e `web/` | `tsc --noEmit` |
+| G1 | Zero erro de tipo em `api/` e `web/` | `tsc --noEmit` do TypeScript 7 (compilador nativo, instalado na raiz) |
 | G2 | Lint sem erro nem warning (variável/import sem uso, `any` explícito) | ESLint + typescript-eslint, `--max-warnings 0 --no-inline-config` |
 | G3 | Testes unitários da API (`api/src/**/*.test.ts`) passam | Vitest |
 | G4 | `api/src/http/` não importa `@prisma/client` nem `api/src/repositories/` | dependency-cruiser |
@@ -103,7 +103,7 @@ bash harness/robustez/verificar.sh . "npm run gates"   # 20 variações além do
 
 ## Decisões
 
-**Isolamento das cópias.** Cada cópia tem um slot (`.balcao/slot.json`): um slug (nome da pasta + hash do caminho) que nomeia o projeto compose `balcao-<slug>` e, portanto, o container e o volume do banco; e portas próprias para API, front e banco, escolhidas a partir de 4000/5173/5432 mais um deslocamento derivado do hash, pulando portas ocupadas e as reservadas por outras worktrees. Os endereços chegam ao código só por configuração: `api/.env` gerado pelo `up` (lido só em `api/src/config/`) e `VITE_API_URL` no ambiente do Vite (lido só em `web/src/config/`). Anexos ficam em `<cópia>/.balcao/uploads`, e cada cópia tem o seu worker. O `down` encerra só os PIDs que a subida daquela cópia gravou e derruba só o projeto compose dela: nunca mata processo por porta. A seed virou idempotente (upsert por e-mail). Os scripts são Node, sem dependência própria (a checagem AST reaproveita o `typescript` de `api/`), e rodam igual em Linux e macOS.
+**Isolamento das cópias.** Cada cópia tem um slot (`.balcao/slot.json`): um slug (nome da pasta + hash do caminho) que nomeia o projeto compose `balcao-<slug>` e, portanto, o container e o volume do banco; e portas próprias para API, front e banco, escolhidas a partir de 4000/5173/5432 mais um deslocamento derivado do hash, pulando portas ocupadas e as reservadas por outras worktrees. Os endereços chegam ao código só por configuração: `api/.env` gerado pelo `up` (lido só em `api/src/config/`) e `VITE_API_URL` no ambiente do Vite (lido só em `web/src/config/`). Anexos ficam em `<cópia>/.balcao/uploads`, e cada cópia tem o seu worker. O `down` encerra só os PIDs que a subida daquela cópia gravou e derruba só o projeto compose dela: nunca mata processo por porta. A seed virou idempotente (upsert por e-mail). Os scripts são Node e rodam igual em Linux e macOS. A única dependência da raiz é o TypeScript 7, usado pelo G1 por ser cerca de 10 vezes mais rápido. O `typescript` 5 de `api/` e `web/` continua lá, porque o typescript-eslint, o knip e a checagem AST dependem da API JS dele, que o 7 não tem.
 
 **Como as violações que já existiam foram corrigidas.** Primeiro vieram as regras (gates vermelhos na `main`, com 60 violações); depois o código foi corrigido guiado pela saída de `npm run gates`, com a blackbox rodando a cada etapa. Nada foi suprimido nem excluído.
 - G4: as rotas viraram fábricas que recebem services. `main.ts` virou o composition root (repositórios → services → `createApp`). A lógica de estatísticas, health e sugestão de resposta saiu das rotas para services.

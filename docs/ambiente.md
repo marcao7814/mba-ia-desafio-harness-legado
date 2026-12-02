@@ -4,7 +4,7 @@
 
 | Comando | O que faz |
 |---|---|
-| `npm run up` | Confere Node ≥ 22, Git e Docker; escolhe as portas da cópia; instala `api/` e `web/` com `npm ci` (só quando o lockfile mudou); gera `api/.env`; sobe o Postgres da cópia; `prisma generate` + `migrate deploy`; seed; inicia API, worker e front; espera os três responderem; ativa o hook (`core.hooksPath = .githooks`); imprime o resumo. |
+| `npm run up` | Confere Node ≥ 22, Git e Docker; escolhe as portas da cópia; instala a raiz, `api/` e `web/` com `npm ci` (só quando o lockfile mudou); gera `api/.env`; sobe o Postgres da cópia; `prisma generate` + `migrate deploy`; seed; inicia API, worker e front; espera os três responderem; ativa o hook (`core.hooksPath = .githooks`); imprime o resumo. |
 | `npm run down` | Encerra API, worker e front desta cópia (pelos PIDs salvos) e derruba o compose dela. Não toca em outras cópias. |
 | `npm run down -- --purge` | Igual, e apaga o volume do banco (próxima subida recria e roda a seed). |
 | `npm run down -- --reset-ports` | Igual, e esquece as portas: a próxima subida escolhe outras. |
@@ -30,7 +30,7 @@ Cada cópia (clone ou `git worktree`) tem um **slot**, gravado em `.balcao/slot.
 | `logs/api.log`, `logs/worker.log`, `logs/web.log` | saída de cada processo (acumulada, com marca de início) |
 | `uploads/` | anexos |
 | `installed-*.txt` | hash do lockfile instalado (evita `npm ci` repetido) |
-| `vitest-gates.json`, `tsc-*.tsbuildinfo`, `eslint-*.cache` | relatório e caches dos gates |
+| `vitest-gates.json`, `tsc7-*.tsbuildinfo`, `eslint-*.cache` | relatório e caches dos gates |
 
 ## Problemas comuns
 
