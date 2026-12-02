@@ -73,3 +73,22 @@ Tempo do hook no clone recém-subido, com cache frio:
 | Erro de tipo na copia-b (worktree) | — | 24 s |
 
 Uma rodada de `api/` + `web/` levou 47 s porque coincidiu com o `npm ci` da copia-b. Repetida depois, deu 22 s nas duas vezes.
+
+## Teste em Linux (container Docker)
+
+O avaliador usa Linux ou macOS, e os dois ensaios acima foram no Windows. Para cobrir essa diferença, um clone novo do fork (`be9a1eb`) foi testado em containers `node:lts` (Node 26, Debian), sem o `up`, que precisaria de Docker dentro do container. O teste fez só o que o `up` faz antes dos gates (`npm ci` na raiz, em `api/` e em `web/`, `prisma generate`, `core.hooksPath`) e depois rodou os gates, o hook do passo 7 e a busca do passo 8.
+
+| Item | Linux x64 | Linux arm64 (emulado com QEMU) |
+|---|---|---|
+| `npm ci` nos três lugares | ✅ | ✅ |
+| TypeScript 7 da raiz no binário da plataforma | ✅ `typescript-linux-x64` | ✅ `typescript-linux-arm64` |
+| `prisma generate` | ✅ | ❌ erro de JSON em `getDmmf` (defeito da emulação) |
+| G10 (knip) | ❌ `SIGILL` (CPU sem AVX2, ver abaixo) | ✅ |
+| G2, G4, G5, G6, G7, G8, G9, G11, G12; G1 do `web/` | ✅ | ✅ |
+| Hook barra erro de tipo e variável sem uso | ✅ | ✅ |
+| Passo 8 (supressões) | ✅ | ✅ |
+
+- **x64:** a máquina do ensaio tem um Intel i7-2640M (Sandy Bridge, 2011), sem AVX2. O binário Linux x64 do `oxc-parser`, que o knip usa, exige AVX2, e por isso o knip morre com `SIGILL`. Com Node 22 acontece igual. O binário de Windows não exige AVX2, e por isso o G10 passa no Windows desta mesma máquina. Toda CPU x86 de 2013 para cá tem AVX2. Detalhe em [ambiente.md](ambiente.md).
+- **arm64:** o `prisma generate` falhou dentro da emulação. Sem o client gerado, o tsc da `api/` acusou G1 em `stats-repository.ts` (usa `groupBy`) e o vitest acusou G3. O mesmo `prisma generate` funcionou no Windows e no Linux x64.
+
+Não apareceu nenhuma falha de Linux que venha do código ou dos scripts do projeto. Ver os gates inteiros e os kits passando em Linux exige uma máquina com CPU x86 com AVX2 ou um Mac.

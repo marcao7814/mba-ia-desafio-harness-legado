@@ -41,6 +41,7 @@ Cada cópia (clone ou `git worktree`) tem um **slot**, gravado em `.balcao/slot.
 - **Banco num estado estranho**: `npm run down -- --purge && npm run up`.
 - **Erro de CORS no navegador**: abra o front pelo endereço exato que o `up` imprimiu (`http://localhost:<porta>`).
 - **Hook falha com "dependências ausentes"**: rode `npm run up` nesta cópia (cada worktree tem os próprios `node_modules`).
+- **`GERAL knip … saiu com null` em Linux x64**: o knip morreu com `SIGILL` (instrução ilegal). O binário Linux x64 do `oxc-parser`, que o knip usa, exige uma CPU com AVX2 (Intel ou AMD de 2013 para cá). Em CPU mais antiga, o G10 não roda nesse sistema. O binário de Windows e o de arm64 não têm essa exigência. Confira com `grep -c avx2 /proc/cpuinfo`: 0 confirma a causa.
 
 ## Testes
 
