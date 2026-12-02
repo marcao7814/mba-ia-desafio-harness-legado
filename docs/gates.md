@@ -14,7 +14,7 @@ G10 api/package.json left-pad
 
 - Uma linha por (regra, arquivo[, extra]), caminhos relativos à raiz. Para dependência sem uso, o extra é o nome do pacote; para export sem uso, os nomes entre parênteses.
 - Exit 0 só com a lista vazia **e** todas as ferramentas executadas. Ferramenta que quebra vira `GERAL <ferramenta> <motivo>` e exit 1.
-- `--only G1,G2` roda só as checagens dessas regras (é o que o hook usa). `--verbose` mostra a saída crua (linha, regra do eslint, mensagem do tsc) antes da lista: use quando a linha `G<n> <arquivo>` não bastar.
+- `--only G1,G2` roda só as checagens dessas regras. `--staged` limita G1–G3 ao que os arquivos staged afetam: tsc só no projeto (`api/` ou `web/`) tocado, eslint só nos arquivos staged (projeto inteiro se a config mudar) e `vitest related` (suíte inteira se algo foi apagado ou a config mudou). O hook usa `--only G1,G2,G3,G5 --staged`. `--verbose` mostra a saída crua (linha, regra do eslint, mensagem do tsc) antes da lista: use quando a linha `G<n> <arquivo>` não bastar.
 - Uma violação costuma citar mais de uma regra: um arquivo novo com erro também está sem uso (G10). Corrija a causa e rode de novo.
 
 ## Regras

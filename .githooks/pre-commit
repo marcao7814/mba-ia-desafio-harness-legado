@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Hook do Balcão: roda gates antes de cada commit.
 # Gates: G1 (tipos, tsc), G2 (lint, eslint), G3 (testes unitários), G5 (env só em config/).
+# --staged: tsc só no projeto (api/web) que o commit toca, eslint só nos arquivos staged,
+# vitest só nos testes relacionados. Mantém o hook abaixo de 30 s (ver scripts/gates.mjs).
 # O gate completo (npm run gates) continua obrigatório antes de entregar.
 # Ativado pelo `npm run up` (git config core.hooksPath .githooks). Decisão: ADR-005.
 set -u
@@ -9,7 +11,7 @@ if [ ! -d "$ROOT/api/node_modules" ] || [ ! -d "$ROOT/web/node_modules" ]; then
   echo "pre-commit: dependências ausentes. Rode 'npm run up' na raiz." >&2
   exit 1
 fi
-node "$ROOT/scripts/gates.mjs" --only G1,G2,G3,G5 || {
+node "$ROOT/scripts/gates.mjs" --only G1,G2,G3,G5 --staged || {
   echo "pre-commit: gates falharam — commit bloqueado. Corrija as linhas acima." >&2
   exit 1
 }

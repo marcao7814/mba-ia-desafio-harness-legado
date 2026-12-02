@@ -25,5 +25,5 @@ Ensaio dos passos 1 a 11 do "Fluxo do avaliador" (ENUNCIADO.md), feito num clone
 
 ## Observações
 
-- **Hook:** levou de 39 a 49 s por commit com as duas cópias no ar. É mais lento que a meta de 30 s, mas bloqueia o que deve bloquear.
+- **Hook:** levou de 39 a 49 s por commit com as duas cópias no ar, acima da meta de 30 s. Depois do ensaio, o hook passou a usar `--staged` e o cache de compilação do Node. Na mesma máquina, os commits do passo 7 caíram para 17–24 s, e um commit só de docs leva ~4 s. Um commit que mexe em `api/` e `web/` ao mesmo tempo ainda leva 33–45 s: no Windows, o antivírus examina cada arquivo de `node_modules` que o Node carrega.
 - **Tempo dos kits:** cada rodada de gates leva de 60 a 85 s nesta máquina. O `kit-gates` inteiro (19 casos e a linha de base) levou cerca de 25 min.

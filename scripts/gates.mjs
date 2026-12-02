@@ -2,8 +2,9 @@
 // com uma linha por violação: "<ID> <arquivo> [dependência]". Sai com 1 se houver alguma.
 //   --only G1,G2   roda só as regras citadas (usado pelo hook de pre-commit)
 //   --verbose      mostra a saída crua das ferramentas antes da lista
+//   --staged       limita G1–G3 ao que os arquivos staged afetam (usado pelo hook; ver stagedScope)
 // Ferramentas e motivos: documentacao/ADR-004 e docs/gates.md.
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, STATE_DIR, ensureDir } from './lib/common.mjs'
@@ -29,6 +30,33 @@ const bin = {
 
 class ToolError extends Error {}
 
+// --staged: o hook precisa ficar abaixo de 30 s, e rodar 2 tsc + 2 eslint + vitest no projeto
+// inteiro em paralelo passa disso em máquina de 4 núcleos (cada um gasta ~10 s só carregando).
+// Então cada checagem roda só onde o commit mexe, sem perder correção:
+//   tsc    — projeto inteiro, mas só api/ ou web/ se houver arquivo staged nele (G8: são independentes)
+//   eslint — só os arquivos staged (as regras são por arquivo); projeto inteiro se a config mudar
+//   vitest — `vitest related` dos arquivos staged; suíte inteira se algo foi apagado ou a config mudou
+// Retorno de stagedScope: null = projeto inteiro · [] = nada a checar · [arquivos] relativos ao projeto.
+const STAGED = args.includes('--staged') ? listStaged() : null
+
+function listStaged() {
+  const out = execFileSync('git', ['diff', '--cached', '--name-status', '--no-renames', '-z'], { cwd: ROOT, encoding: 'utf8' })
+  const parts = out.split('\0').filter(Boolean)
+  const files = []
+  for (let i = 0; i + 1 < parts.length; i += 2) files.push({ status: parts[i], path: parts[i + 1] })
+  return files
+}
+
+function stagedScope(project, { source, full, fullOnDelete }) {
+  if (!STAGED) return null
+  const mine = STAGED.filter((f) => f.path.startsWith(`${project}/`))
+  if (mine.some((f) => full.test(f.path) || (fullOnDelete && f.status === 'D'))) return null
+  return mine.filter((f) => f.status !== 'D' && source.test(f.path)).map((f) => f.path.slice(project.length + 1))
+}
+
+const touches = (project) => !STAGED || STAGED.some((f) => f.path.startsWith(`${project}/`))
+const SKIPPED = { violations: [], raw: '', skipped: true }
+
 const rel = (p, base = ROOT) => {
   const abs = path.isAbsolute(p) ? p : path.join(base, p)
   return path.relative(ROOT, abs).split(path.sep).join('/')
@@ -40,7 +68,11 @@ function exec(file, argv, cwd) {
       resolve({ code: -1, stdout: '', stderr: `não encontrado: ${rel(file)} (rode npm run up para instalar as dependências)` })
       return
     }
-    const child = spawn(process.execPath, [file, ...argv], { cwd, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } })
+    // NODE_COMPILE_CACHE (Node ≥ 22): guarda o bytecode de typescript/eslint/vitest em .balcao/ e
+    // corta a carga das ferramentas, que é a maior parte do tempo do hook. O Node invalida a
+    // entrada quando o arquivo-fonte muda, então não afeta o resultado.
+    const env = { NODE_COMPILE_CACHE: path.join(STATE_DIR, 'node-compile-cache'), ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' }
+    const child = spawn(process.execPath, [file, ...argv], { cwd, env })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (d) => (stdout += d))
@@ -63,6 +95,7 @@ function parseJson(text, tool) {
 const tsc = (name, tscBin, cwd) => async () => {
   // --incremental: o tsc reaproveita o grafo de tipos da última execução (correto por
   // construção) e deixa o hook de pre-commit abaixo de 30 s. O cache fica em .balcao/.
+  if (!touches(name)) return SKIPPED
   ensureDir(STATE_DIR)
   const buildInfo = path.join(STATE_DIR, `tsc-${name}.tsbuildinfo`)
   const r = await exec(tscBin, ['--noEmit', '-p', 'tsconfig.json', '--pretty', 'false', '--incremental', '--tsBuildInfoFile', buildInfo], cwd)
@@ -80,11 +113,18 @@ const tsc = (name, tscBin, cwd) => async () => {
 const eslint = (name, eslintBin, cwd) => async () => {
   // --cache é seguro aqui: nenhuma regra usa informação de tipos de outros arquivos, e o
   // eslint invalida o cache quando o conteúdo do arquivo ou o config muda.
+  const files = stagedScope(name, {
+    source: /\.[cm]?[jt]sx?$/,
+    full: /(^|\/)(eslint\.config\.[cm]?[jt]s|package(-lock)?\.json)$/,
+  })
+  if (files && files.length === 0) return SKIPPED
   ensureDir(STATE_DIR)
   const cache = path.join(STATE_DIR, `eslint-${name}.cache`)
+  // Com lista de arquivos, --no-warn-ignored evita que um arquivo ignorado pela config vire aviso (e violação).
+  const targets = files ? [...files, '--no-warn-ignored'] : ['.']
   const r = await exec(
     eslintBin,
-    ['.', '--format', 'json', '--max-warnings', '0', '--no-inline-config', '--cache', '--cache-strategy', 'content', '--cache-location', cache],
+    [...targets, '--format', 'json', '--max-warnings', '0', '--no-inline-config', '--cache', '--cache-strategy', 'content', '--cache-location', cache],
     cwd,
   )
   if (r.code !== 0 && r.code !== 1) throw new ToolError(`eslint ${name} saiu com ${r.code}: ${r.stderr || r.stdout}`)
@@ -95,10 +135,18 @@ const eslint = (name, eslintBin, cwd) => async () => {
 
 // G3 — testes unitários da API
 async function vitest() {
+  const files = stagedScope('api', {
+    source: /\.[cm]?tsx?$/,
+    full: /(^|\/)(vitest\.config[^/]*|package(-lock)?\.json|tsconfig\.json)$/,
+    fullOnDelete: true,
+  })
+  if (files && files.length === 0) return SKIPPED
   ensureDir(STATE_DIR)
   const outFile = path.join(STATE_DIR, 'vitest-gates.json')
   fs.rmSync(outFile, { force: true })
-  const r = await exec(bin.vitest, ['run', '--reporter=json', `--outputFile=${outFile}`], API)
+  const mode = files ? ['related', ...files, '--run', '--passWithNoTests'] : ['run']
+  const r = await exec(bin.vitest, [...mode, '--reporter=json', `--outputFile=${outFile}`], API)
+  if (files && r.code === 0 && !fs.existsSync(outFile)) return { violations: [], raw: r.stdout + r.stderr }
   if (!fs.existsSync(outFile)) throw new ToolError(`vitest saiu com ${r.code} sem relatório: ${r.stderr || r.stdout}`)
   const report = JSON.parse(fs.readFileSync(outFile, 'utf8'))
   const out = report.testResults.filter((t) => t.status !== 'passed').map((t) => ({ rule: 'G3', file: rel(t.name) }))
@@ -186,7 +234,7 @@ async function main() {
       try {
         const res = await c.run()
         const violations = res.violations.filter((v) => !only || only.has(v.rule))
-        return { check: c, violations, raw: res.raw, ms: Date.now() - t0 }
+        return { check: c, violations, raw: res.raw, ms: Date.now() - t0, skipped: res.skipped }
       } catch (err) {
         return { check: c, violations: [{ rule: 'GERAL', file: c.label.replace(/^\S+\s+/, ''), extra: `falhou ao executar: ${err.message.split('\n')[0]}` }], raw: err.message, ms: Date.now() - t0 }
       }
@@ -194,6 +242,10 @@ async function main() {
   )
 
   for (const r of results) {
+    if (r.skipped) {
+      console.log(`[${r.check.label}] pulado (nenhum arquivo staged afeta esta checagem)`)
+      continue
+    }
     const status = r.violations.length === 0 ? 'ok' : `${r.violations.length} violação(ões)`
     console.log(`[${r.check.label}] ${status} (${(r.ms / 1000).toFixed(1)}s)`)
     if (verbose && r.raw) console.log(r.raw.trim().replace(/^/gm, '    '))

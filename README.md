@@ -99,7 +99,7 @@ bash kit-gates/verificar.sh . "npm run gates"      # kit oficial
 bash harness/robustez/verificar.sh . "npm run gates"   # 20 variações além do kit (import type, require, process['env']…)
 ```
 
-**Hook:** o `up` configura `core.hooksPath = .githooks`. O [.githooks/pre-commit](.githooks/pre-commit) roda `node scripts/gates.mjs --only G1,G2,G3,G5` (tipos, lint, testes unitários e env) e bloqueia o commit se algo falhar. O gate completo continua obrigatório antes de entregar. G9 e G10 ficam fora do hook porque acusariam trabalho em andamento, como um arquivo novo ainda sem uso.
+**Hook:** o `up` configura `core.hooksPath = .githooks`. O [.githooks/pre-commit](.githooks/pre-commit) roda `node scripts/gates.mjs --only G1,G2,G3,G5 --staged` (tipos, lint, testes unitários e env) e bloqueia o commit se algo falhar. O `--staged` faz cada ferramenta olhar só o que o commit afeta: tsc no projeto tocado (`api/` ou `web/`), eslint nos arquivos staged e os testes relacionados a eles. Assim o hook fica abaixo de 30 s. O gate completo continua obrigatório antes de entregar. G9 e G10 ficam fora do hook porque acusariam trabalho em andamento, como um arquivo novo ainda sem uso.
 
 ## Decisões
 
