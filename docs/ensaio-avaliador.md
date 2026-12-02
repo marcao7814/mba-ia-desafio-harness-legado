@@ -25,5 +25,19 @@ Ensaio dos passos 1 a 11 do "Fluxo do avaliador" (ENUNCIADO.md), feito num clone
 
 ## Observações
 
-- **Hook:** levou de 39 a 49 s por commit com as duas cópias no ar, acima da meta de 30 s. Depois do ensaio, o hook passou a usar `--staged` e o cache de compilação do Node. Na mesma máquina, os commits do passo 7 caíram para 17–24 s, e um commit só de docs leva ~4 s. Um commit que mexe em `api/` e `web/` ao mesmo tempo ainda leva 33–45 s: no Windows, o antivírus examina cada arquivo de `node_modules` que o Node carrega.
-- **Tempo dos kits:** cada rodada de gates leva de 60 a 85 s nesta máquina. O `kit-gates` inteiro (19 casos e a linha de base) levou cerca de 25 min.
+- **Hook:** levou de 39 a 49 s por commit com as duas cópias no ar, acima da meta de 30 s. Depois do ensaio vieram duas mudanças:
+  - `93dd4da`: o hook passou a usar `--staged` (cada ferramenta olha só o que o commit afeta) e o cache de compilação do Node.
+  - `067435f`: o G1 passou a usar o TypeScript 7 (compilador nativo), instalado na raiz.
+
+  Tempos na mesma máquina depois das duas:
+
+  | Medida | No ensaio | Agora |
+  |---|---|---|
+  | Hook, commit só em `api/` (passo 7) | 39–49 s | 14–25 s |
+  | Hook, commit em `api/` e `web/` | — | 18–19 s |
+  | Hook, commit só de docs | — | ~4 s |
+  | G1 por projeto | 10–25 s | 1–8 s |
+  | `npm run gates` completo | 80–90 s | 33 s |
+
+  Depois das duas mudanças, kit-gates (19/19), robustez (20/20), regras próprias (4/4) e blackbox (51/51) passaram de novo.
+- **Tempo dos kits:** no ensaio, cada rodada de gates levava de 60 a 85 s nesta máquina, e o `kit-gates` inteiro (19 casos e a linha de base) levou cerca de 25 min.
