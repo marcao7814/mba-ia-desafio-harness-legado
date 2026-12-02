@@ -41,3 +41,35 @@ Ensaio dos passos 1 a 11 do "Fluxo do avaliador" (ENUNCIADO.md), feito num clone
 
   Depois das duas mudanças, kit-gates (19/19), robustez (20/20), regras próprias (4/4) e blackbox (51/51) passaram de novo.
 - **Tempo dos kits:** no ensaio, cada rodada de gates levava de 60 a 85 s nesta máquina, e o `kit-gates` inteiro (19 casos e a linha de base) levou cerca de 25 min.
+
+## Segundo ensaio (depois do hook novo)
+
+Mesmo procedimento, num clone novo e numa pasta nova (`ensaio-fase7b/`), para conferir a subida que agora instala a raiz e o hook com `--staged` e TypeScript 7.
+
+- **Data:** 2026-12-02
+- **Commit ensaiado:** `2ec820c` (`main` do fork)
+
+| Passo | Resultado |
+|---|---|
+| 1 | ✅ 1ª subida em 7m16s, com `npm ci` na raiz, em `api/` e em `web/`. 2ª subida, sem derrubar, em 29 s. Hook ativo depois do `up` |
+| 2 | ✅ copia-a: API 4104, front 5277, banco 5536. copia-b: API 4042, front 5215, banco 5474 |
+| 3 | ✅ "Financeiro / prioridade Urgente" em 12 s (com o kit rodando ao mesmo tempo). Anexo só na pasta da copia-a. A copia-b não lista o chamado e faz a triagem do próprio ("Conta / prioridade Média") |
+| 4 | ✅ Blackbox do repositório base: 51/51 nas duas |
+| 5 | ✅ `0 violação(ões)`; kit com 19/19 barradas |
+| 6 | ✅ Regras próprias: 4/4 barradas |
+| 7 | ✅ Os dois commits bloqueados (`G1` e `G2`); o hook roda `--only G1,G2,G3,G5 --staged` |
+| 8 | ✅ Nenhuma supressão nem exclusão |
+| 9 | ✅ copia-a respondeu com a copia-b fora; a copia-b subiu de novo; nada ficou no ar depois do `down` das duas |
+| 10 | ✅ `AGENTS.md` com 49 linhas; `CLAUDE.md` aponta para ele; hashes dos incidentes ok; README com todas as seções |
+| 11 | ✅ Todas presentes |
+
+Tempo do hook no clone recém-subido, com cache frio:
+
+| Commit | 1º ensaio | 2º ensaio |
+|---|---|---|
+| Erro de tipo em `api/` (passo 7) | 39–49 s | 17 s |
+| Variável sem uso em `api/` (passo 7) | 39–49 s | 15 s |
+| `api/` e `web/` juntos, com as duas cópias no ar | — | 22 s |
+| Erro de tipo na copia-b (worktree) | — | 24 s |
+
+Uma rodada de `api/` + `web/` levou 47 s porque coincidiu com o `npm ci` da copia-b. Repetida depois, deu 22 s nas duas vezes.
