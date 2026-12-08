@@ -31,3 +31,10 @@ Formato: o que aconteceu → por que aconteceu (lacuna do harness) → mudança 
 - Por que aconteceu: o `belongsToCopy` (`scripts/lib/procs.mjs`) decidia se um PID era da cópia procurando a pasta dela na linha de comando do processo. Desde o INC-03, a API e o worker sobem com `src/main.ts` relativo e `cwd` em `api/`, então a linha de comando não cita a pasta. No Windows, a função sempre responde "é da cópia", e por isso o caminho Linux/macOS nunca foi exercitado. O worker tinha o mesmo defeito: um segundo `up` iniciaria outro worker na mesma cópia.
 - Mudança no harness: script — o `belongsToCopy` aceita a linha de comando com a pasta da cópia **ou** um processo rodando dentro dela (`/proc/<pid>/cwd` no Linux, `lsof` no macOS) e usa `ps -ww`. O `up` inicia API e worker com caminho absoluto. Conferido em Linux (Docker-in-Docker, Node 26): no commit anterior, o segundo `up` falha; com a correção, sai 0 com `já no ar` nos três processos e um worker só. Lição: o ensaio do fluxo do avaliador precisa rodar em Linux ou macOS, não só no Windows.
 - Commit: `d4d3ddc`
+
+## INC-05 — G3 falhava sem nenhum teste quebrado em CPU lenta
+- Data: 2026-12-08 · Agente: Claude Code · Fase: ensaio do fluxo do avaliador em Linux
+- O que aconteceu: no ensaio em Linux (Docker-in-Docker, duas cópias no ar), `npm run gates` na `main` acusou `G3 api/src/services/auth-service.test.ts`. Rodado sozinho logo depois, o teste passou três vezes, levando de 2,8 s a 7,8 s.
+- Por que aconteceu: o teste faz três operações de `bcryptjs` (bcrypt em JavaScript puro, custo 10). O G3 roda em paralelo com as outras sete checagens, e numa CPU lenta ou ocupada o teste passava do limite padrão de 5 s do vitest. O gate falhava por tempo, não por regra, justo no critério "o comando de gates passa na `main`". No Windows, com a máquina livre, o teste cabia no limite, e o problema não tinha aparecido.
+- Mudança no harness: configuração de gate — `api/vitest.config.mts` com `testTimeout: 30_000`. O teste plantado do kit (`G03-teste-falhando`) continua barrado: asserção errada falha na hora, sem depender do tempo.
+- Commit: `4c6edf8`

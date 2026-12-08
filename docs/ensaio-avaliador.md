@@ -92,3 +92,27 @@ O avaliador usa Linux ou macOS, e os dois ensaios acima foram no Windows. Para c
 - **arm64:** o `prisma generate` falhou dentro da emulação. Sem o client gerado, o tsc da `api/` acusou G1 em `stats-repository.ts` (usa `groupBy`) e o vitest acusou G3. O mesmo `prisma generate` funcionou no Windows e no Linux x64.
 
 Não apareceu nenhuma falha de Linux que venha do código ou dos scripts do projeto. Ver os gates inteiros e os kits passando em Linux exige uma máquina com CPU x86 com AVX2 ou um Mac.
+
+## Terceiro ensaio: Linux com Docker-in-Docker (depois do retorno da avaliação)
+
+O retorno da avaliação apontou que o segundo `up` falhava em Linux/macOS (INC-04, corrigido em `d4d3ddc`). Por isso, o fluxo foi refeito em Linux de verdade: um container `node:lts` (Node 26, Debian 13) privilegiado, com um Docker próprio dentro dele. O `up` sobe banco, API, worker e front ali dentro, como na máquina do avaliador.
+
+- **Data:** 2026-12-08
+- **Commit ensaiado:** `03e40ce` (clone do fork direto do GitHub)
+- **Sem navegador:** o passo 3 foi feito pelas mesmas chamadas HTTP que o front faz, e os dois fronts responderam 200 em `http://localhost:<porta>/login`.
+
+| Passo | Resultado |
+|---|---|
+| 1 | ✅ 1ª subida com `npm ci` na raiz, em `api/` e em `web/`. **2ª subida, sem derrubar: `já no ar` nos três processos** (era o defeito do retorno). Hook ativo. Login do cliente ok |
+| 2 | ✅ copia-a: API 4079, front 5252, banco 5511. copia-b: API 4003, front 5176, banco 5435 |
+| 3 | ✅ `billing`/`urgent` (Financeiro/Urgente) em 1,2 s. Anexo só na pasta da copia-a. A copia-b não lista o chamado e faz a triagem do próprio (`account`/`medium`). Dois workers, um por cópia |
+| 4 | ✅ Blackbox do repositório base: 51/51 nas duas |
+| 5 | ⚠️ G1, G2, G4–G9, G11 e G12 ok. **G3 falhou por tempo** (INC-05, corrigido em `4c6edf8`). G10: o knip não roda nesta CPU (ver abaixo) |
+| 6 | ⚠️ Não rodou: o kit exige a linha de base verde, e o G10 não roda nesta CPU |
+| 7 | ✅ Os dois commits bloqueados (`G1` e `G2`) |
+| 8 | ✅ Nenhuma supressão nem exclusão |
+| 9 | ✅ copia-a respondeu com a copia-b fora; a copia-b subiu de novo |
+| 10 | ✅ `AGENTS.md` com 49 linhas; os 4 hashes de incidentes da época mexem no harness; README com todas as seções |
+| 11 | ✅ Todas presentes |
+
+O knip continua sem rodar em Linux x64 nesta máquina (CPU de 2011 sem AVX2, ver "Teste em Linux"). Trocar o binário nativo do parser pela versão WebAssembly, só no ambiente de teste, não resolveu. Os kits e o G10 completos foram rodados no Windows, depois da correção do INC-05.
