@@ -24,12 +24,33 @@ export function isAlive(pid) {
   }
 }
 
+const insideRoot = (dir) => dir === ROOT || dir.startsWith(ROOT + path.sep)
+
+// Diretório de trabalho de outro processo: /proc no Linux, lsof no macOS. null se não der para ler.
+function processCwd(pid) {
+  if (process.platform === 'linux') {
+    try {
+      return fs.readlinkSync(`/proc/${pid}/cwd`)
+    } catch {
+      return null
+    }
+  }
+  const r = spawnSync('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'], { encoding: 'utf8' })
+  const line = r.status === 0 ? r.stdout.split('\n').find((l) => l.startsWith('n')) : undefined
+  return line ? line.slice(1) : null
+}
+
 // O PID ainda é um processo desta cópia? (protege contra PID reaproveitado após reboot)
+// Vale se a linha de comando cita a pasta da cópia OU se o processo roda dentro dela. Só a linha
+// de comando não basta: API e worker já subiram com caminho relativo (`src/main.ts`), e então o
+// segundo `up` tratava a própria API como processo de fora (retorno da correção).
 export function belongsToCopy(pid) {
   if (!isAlive(pid)) return false
   if (isWin) return true
-  const r = spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' })
-  return r.status === 0 && r.stdout.includes(ROOT)
+  const r = spawnSync('ps', ['-ww', '-p', String(pid), '-o', 'command='], { encoding: 'utf8' })
+  if (r.status === 0 && r.stdout.includes(ROOT)) return true
+  const cwd = processCwd(pid)
+  return cwd !== null && insideRoot(cwd)
 }
 
 export function startDetached(name, cmd, args, { cwd, env }) {

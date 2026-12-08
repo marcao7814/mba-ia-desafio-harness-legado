@@ -161,9 +161,11 @@ async function main() {
   // API e worker rodam em um processo só (`node --import tsx`), e não pelo CLI do tsx:
   // o CLI cria um node filho que, no Windows, ganha console próprio e morria sem log
   // (INC-03). Com um processo só, o PID salvo é o processo que serve a porta.
+  // Caminhos absolutos: a linha de comando cita a pasta da cópia, e o belongsToCopy reconhece o
+  // processo no próximo `up` (com `src/main.ts` relativo, a API virava "processo de fora").
   const services = {
-    api: { args: ['--env-file=.env', '--import', 'tsx', 'src/main.ts'], cwd: API_DIR },
-    worker: { args: ['--env-file=.env', '--import', 'tsx', 'src/jobs/triage-worker.ts'], cwd: API_DIR },
+    api: { args: ['--env-file=.env', '--import', 'tsx', path.join(API_DIR, 'src', 'main.ts')], cwd: API_DIR },
+    worker: { args: ['--env-file=.env', '--import', 'tsx', path.join(API_DIR, 'src', 'jobs', 'triage-worker.ts')], cwd: API_DIR },
     web: {
       args: [bins.vite, '--port', String(slot.ports.web), '--strictPort'],
       cwd: WEB_DIR,
