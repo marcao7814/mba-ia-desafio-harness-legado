@@ -116,3 +116,15 @@ O retorno da avaliação apontou que o segundo `up` falhava em Linux/macOS (INC-
 | 11 | ✅ Todas presentes |
 
 O knip continua sem rodar em Linux x64 nesta máquina (CPU de 2011 sem AVX2, ver "Teste em Linux"). Trocar o binário nativo do parser pela versão WebAssembly, só no ambiente de teste, não resolveu. Os kits e o G10 completos foram rodados no Windows, depois da correção do INC-05.
+
+### Gates em Linux depois da correção do G3
+
+Mesmo ambiente (Docker-in-Docker, Node 26), clone novo do fork em `c573607`, com as duas cópias no ar para reproduzir a carga em que o G3 tinha falhado.
+
+| Rodada | G1–G9, G11, G12 (sem G10) | G3 | Tempo |
+|---|---|---|---|
+| 1 | ✅ 0 violações | ✅ | 38 s |
+| 2 | ✅ 0 violações | ✅ | 27 s |
+| 3 | ✅ 0 violações | ✅ | 21 s |
+
+No `npm run gates` completo, a única linha foi `GERAL knip … saiu com null`: o knip não roda nesta CPU, que não tem AVX2. O `auth-service.test.ts` sozinho levou 2,7 s. Em Linux, só o G10 e os kits ficaram sem prova, por falta de uma máquina com CPU de 2013 para cá ou de um Mac. No Windows os dois passam: kit 19/19, robustez 20/20, regras próprias 4/4.
