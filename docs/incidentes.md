@@ -24,3 +24,10 @@ Formato: o que aconteceu → por que aconteceu (lacuna do harness) → mudança 
 - Por que aconteceu: o `up` iniciava API e worker pelo CLI do `tsx`, que cria um processo `node` filho. No Windows, esse filho ganhava um console próprio (`conhost`); o Vite, que roda num processo só, não. O gatilho exato não foi isolado: um vigia de PIDs ligado depois não pegou uma terceira queda espontânea. Além disso, o PID salvo era o do processo pai, não o do processo que servia a porta.
 - Mudança no harness: script — `scripts/up.mjs` inicia API e worker com `node --env-file=.env --import tsx <entrada>`, num processo só. O PID salvo passa a ser o do processo que serve a porta, e o `down` encerra exatamente ele.
 - Commit: `d97a3ba`
+
+## INC-04 — segundo `up` tratava a própria API como processo de fora no Linux/macOS
+- Data: 2026-12-08 · Agente: Claude Code · Fase: correção (retorno da avaliação)
+- O que aconteceu: num clone novo em Linux, a segunda `npm run up` seguida, sem derrubar, falhou com `Porta(s) desta cópia ocupada(s) por outro processo: api (4152)`. Os dois ensaios do fluxo do avaliador passaram, porque rodaram no Windows.
+- Por que aconteceu: o `belongsToCopy` (`scripts/lib/procs.mjs`) decidia se um PID era da cópia procurando a pasta dela na linha de comando do processo. Desde o INC-03, a API e o worker sobem com `src/main.ts` relativo e `cwd` em `api/`, então a linha de comando não cita a pasta. No Windows, a função sempre responde "é da cópia", e por isso o caminho Linux/macOS nunca foi exercitado. O worker tinha o mesmo defeito: um segundo `up` iniciaria outro worker na mesma cópia.
+- Mudança no harness: script — o `belongsToCopy` aceita a linha de comando com a pasta da cópia **ou** um processo rodando dentro dela (`/proc/<pid>/cwd` no Linux, `lsof` no macOS) e usa `ps -ww`. O `up` inicia API e worker com caminho absoluto. Conferido em Linux (Docker-in-Docker, Node 26): no commit anterior, o segundo `up` falha; com a correção, sai 0 com `já no ar` nos três processos e um worker só. Lição: o ensaio do fluxo do avaliador precisa rodar em Linux ou macOS, não só no Windows.
+- Commit: `d4d3ddc`
